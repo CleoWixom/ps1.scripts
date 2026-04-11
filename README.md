@@ -11,7 +11,7 @@
 ## 📋 Table of Contents
 
 - [Scripts Overview](#-scripts-overview)
-- [autoAtlasOS.ps1](#-autoatlaosps1)
+- [Install-AtlasOS.ps1](#-autoatlaosps1)
   - [How It Works](#how-it-works)
   - [Requirements](#requirements)
   - [Usage](#usage)
@@ -49,7 +49,7 @@
 
 ---
 
-## 🚀 autoAtlasOS.ps1
+## 🚀 Install-AtlasOS.ps1
 
 A zero-touch installer for [AtlasOS](https://atlasos.net/) v0.5.x. It automatically satisfies all 6 playbook `<Requirements>` — including disabling Tamper Protection via UI Automation — then silently runs `TrustedUninstaller.CLI.exe` with no manual steps.
 
