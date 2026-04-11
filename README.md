@@ -10,13 +10,157 @@
 
 ## 📦 Scripts Overview
 
+### 🖥️ OS Image & Configuration
+
 | Script | Purpose | Admin | Internet |
 |--------|---------|:-----:|:--------:|
+| [`Build-Win11ISO.ps1`](#-build-win11isops1) | End-to-end pipeline: fetch Windows 11 UUP files and assemble a bootable ISO | ✅ | ✅ |
 | [`Install-AtlasOS.ps1`](#-install-atlasosps1) | Fully automated silent AtlasOS v0.5.x installation | ✅ | ✅ |
+
+### 🎮 Driver Installers
+
+| Script | Purpose | Admin | Internet |
+|--------|---------|:-----:|:--------:|
 | [`Install-AmdDriver.ps1`](#-install-amddriverps1) | Silent AMD driver installation and post-install configuration | ✅ | ✅ |
 | [`Install-NvidiaDriver.ps1`](#-install-nvidiadriverps1) | Silent NVIDIA driver installation and post-install configuration | ✅ | ✅ |
-| ·  | · | · | · |
+
+### 🔧 Maintenance & Utilities
+
+| Script | Purpose | Admin | Internet |
+|--------|---------|:-----:|:--------:|
 | [`CleanupTask.ps1`](#-cleanuptaskps1) | Scheduled cleanup of temp files, caches, and Downloads | ✅ | ❌ |
+
+---
+
+## 🪟 Build-Win11ISO.ps1
+
+A fully automated, two-phase pipeline that builds a Windows 11 Pro ISO directly from Microsoft's UUP servers — no third-party image hosting required.
+
+**Phase Download** queries the [UUP Dump](https://uupdump.net/) API to find the latest Retail build of Windows 11 24H2, downloads all required tools (`aria2c`, `7zr`, the UUP converter), retrieves the per-build aria2 script, and fetches the UUP cabinet files directly from Microsoft CDN.
+
+**Phase Build** extracts `uup-converter-wimlib`, applies `ConvertConfig.ini`, runs `convert-UUP.cmd` via DISM, SHA-256 verifies the produced ISO, optionally moves it to a custom output folder, and cleans up all temporary files.
+
+All intermediate files are stored under `WorkDir` (default: `%USERPROFILE%\Downloads\Win11Pro_UUP`). A `build_metadata.json` file and a `.sha256` checksum are written alongside the finished ISO.
+
+<details>
+<summary><b>📋 Requirements</b></summary>
+
+- Windows 10/11, PowerShell 5.1+
+- Run PowerShell **as Administrator** (DISM requires admin rights)
+- Active internet connection (Phase All / Download)
+- ~12–15 GB free disk space on the target drive
+
+</details>
+
+<details>
+<summary><b>⚙️ Parameters</b></summary>
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `-WorkDir` | string | `%USERPROFILE%\Downloads\Win11Pro_UUP` | Working directory for all intermediate and output files |
+| `-Phase` | string | `All` | `All` · `Download` · `Build` — controls which stages run |
+| `-Lang` | string | `en-us` | BCP-47 language tag (e.g. `en-us`, `ru-ru`, `de-de`) |
+| `-Edition` | string | `professional` | `professional` · `home` · `enterprise` · `education` |
+| `-Architecture` | string | `amd64` | `amd64` · `arm64` |
+| `-Channel` | string | `Retail` | `Retail` · `WIF` · `WIS` · `RP` |
+| `-Compression` | string | `wim` | `wim` (~5 GB, fast) · `esd` (~3.5 GB, slow) |
+| `-OutputISO` | string | *(WorkDir)* | Destination folder for the finished ISO |
+| `-KeepUUPs` | switch | — | Preserve `UUPs\` after the build (deleted by default) |
+
+</details>
+
+<details>
+<summary><b>▶️ Usage examples</b></summary>
+
+```powershell
+# Full pipeline — download + build (English, Professional, amd64):
+.\Build-Win11ISO.ps1
+
+# Download only, Russian language:
+.\Build-Win11ISO.ps1 -Phase Download -Lang ru-ru
+
+# Build only from already-downloaded files, ESD compression:
+.\Build-Win11ISO.ps1 -Phase Build -Compression esd
+
+# Full pipeline with custom paths and Russian ESD image:
+.\Build-Win11ISO.ps1 -WorkDir D:\ISO_Build -OutputISO D:\Images -Lang ru-ru -Compression esd
+
+# Remote one-liner:
+& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/CleoWixom/ps1.scripts/main/Build-Win11ISO.ps1'))) -Lang ru-ru
+```
+
+</details>
+
+<details>
+<summary><b>🔄 Execution flow</b></summary>
+
+```
+Pre-flight  →  admin rights · execution policy · disk space · UUP Dump reachability
+
+Phase Download
+  Step 1  →  Query UUP Dump API — latest 24H2 build (arch + channel filter)
+  Step 2  →  Create working directories
+  Step 3  →  Download tools: aria2c · 7zr · uup-converter-wimlib.7z
+  Step 4  →  Fetch per-build aria2 download script
+  Step 5  →  Write ConvertConfig.ini
+  Step 6  →  Save build_metadata.json
+  Step 7  →  Download UUP cabinet files via aria2 (resumes on re-run)
+
+Phase Build
+  Step 1  →  Verify all required files and UUPs\ directory
+  Step 2  →  Extract uup-converter-wimlib.7z
+  Step 3  →  Apply / sync ConvertConfig.ini with -Compression flag
+  Step 4  →  Run convert-UUP.cmd (DISM-based conversion)
+  Step 5  →  Locate ISO · compute SHA-256 · optionally move to OutputISO
+  Step 6  →  Delete UUPs\ and intermediate .wim files
+```
+
+</details>
+
+<details>
+<summary><b>📄 Sample output</b></summary>
+
+```
+[0] Pre-flight checks
+  OK  Administrator rights confirmed
+  OK  ExecutionPolicy: Bypass
+  OK  Free space on C:: 128.45 GB
+  OK  UUP Dump is reachable
+
+[1] UUP Dump API — searching for latest Windows 11 24H2 build
+  Total builds received: 47
+  OK  Build found: Windows 11 Home/Pro 26100.3915 en-us
+  UUID:    xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+  Build:   26100.3915
+  Channel: Retail
+
+...
+
+[5] Locating and verifying ISO
+  OK  ISO found: Windows_11_Pro_26100.3915_en-us.iso
+  Path:    C:\Users\user\Downloads\Win11Pro_UUP\Windows_11_Pro_26100.3915_en-us.iso
+  Size:    5.12 GB
+  SHA-256: a3f9...
+  OK  SHA-256 saved: Windows_11_Pro_26100.3915_en-us.iso.sha256
+
+=================================================================
+  COMPLETE
+=================================================================
+  Build:    Windows 11 Home/Pro 26100.3915 en-us
+  Language: en-us
+  Edition:  professional
+
+  ISO:      C:\Users\user\Downloads\Win11Pro_UUP\Windows_11_Pro_26100.3915_en-us.iso
+  SHA-256:  a3f9...
+  Size:     5.12 GB
+
+  Recommended next steps:
+    1. Test the ISO in a VM (Hyper-V / VirtualBox / VMware)
+    2. Bootable USB: Rufus (https://rufus.ie) — GPT + UEFI
+    3. Keep the SHA-256 checksum for future integrity verification
+```
+
+</details>
 
 ---
 
@@ -481,5 +625,5 @@ PowerShell.exe -ExecutionPolicy Bypass -File "CleanupTask.ps1" -LogDir "D:\Logs\
 - **All scripts require PowerShell 5.1 or later.** Run `$PSVersionTable.PSVersion` to check your version.
 - **Always run as Administrator.** All scripts check for admin rights on startup and exit immediately if the check fails.
 - **`-ExecutionPolicy Bypass`** is recommended when running scripts that haven't been signed. Alternatively, set the policy permanently with `Set-ExecutionPolicy RemoteSigned -Scope CurrentUser`.
-- **Test with `-DryRun`** before running any script in production for the first time.
+- **Test with `-DryRun`** before running any script in production for the first time (where supported).
 - Script source can be inspected before running — all files are plain text PowerShell with no obfuscation.
